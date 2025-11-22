@@ -1,0 +1,218 @@
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local Debris = game:GetService("Debris")
+local UIS = game:GetService("UserInputService")
+
+local LocalPlayer = Players.LocalPlayer
+local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
+local Character = LocalPlayer.Character or LocalPlayer.CharacterAdded:Wait()
+local HumanoidRootPart = Character:WaitForChild("HumanoidRootPart")
+local RightHand = Character:WaitForChild("RightHand")
+
+-----------------------------------------------------
+-- BALLS (REAL FRONT POSITION)
+-----------------------------------------------------
+local function createBall(name, xOffset)
+    local ball = Instance.new("Part")
+    ball.Name = name
+    ball.Shape = Enum.PartType.Ball
+    ball.Size = Vector3.new(0.5, 0.5, 0.5) -- ORIGINAL SIZE
+    ball.Color = Color3.fromRGB(255, 225, 190)
+    ball.Material = Enum.Material.SmoothPlastic
+    ball.Anchored = false
+    ball.CanCollide = false
+    ball.Massless = true
+    ball.Parent = Character
+
+    -- FIXED: negative Z moves it IN FRONT of your body
+    local weld = Instance.new("Weld")
+    weld.Part0 = HumanoidRootPart
+    weld.Part1 = ball
+    weld.C0 = CFrame.new(xOffset, -0.9, -0.6) -- FRONT, not back
+    weld.C1 = CFrame.new() -- FREEZE THE BALL, ignore HRP rotation
+    weld.Parent = ball
+
+    return ball, weld
+end
+
+-- close together
+local Ball1, Ball1Weld = createBall("Ball1", -0.1)
+local Ball2, Ball2Weld = createBall("Ball2", 0.1)
+
+local function rubFastDeep()
+	-- HAND WELD
+	local handWeld = Instance.new("Weld")
+	handWeld.Part0 = HumanoidRootPart
+	handWeld.Part1 = RightHand
+	handWeld.Parent = RightHand
+
+	-----------------------------------------------------
+	-- AUTO-CALCULATE BALL GRAB POSITION
+	-----------------------------------------------------
+	local ballPos1 = HumanoidRootPart.CFrame:PointToWorldSpace(Ball1Weld.C0.Position)
+	local ballPos2 = HumanoidRootPart.CFrame:PointToWorldSpace(Ball2Weld.C0.Position)
+
+	-- Middle point between both balls
+	local targetPosWorld = (ballPos1 + ballPos2) / 2  
+
+	-- Convert world position → HRP local CFrame
+	local grabCFrame = HumanoidRootPart.CFrame:ToObjectSpace(CFrame.new(targetPosWorld))
+
+	-- Move hand slightly forward toward the balls
+	grabCFrame = grabCFrame * CFrame.new(0.3, 0, -0.3)
+
+	-----------------------------------------------------
+	-- MOVE HAND TO BALLS (LERP ANIMATION)
+	-----------------------------------------------------
+	local startC0 = CFrame.new(1.1, 0, -0.4)
+	local startTime = tick()
+	local duration = 0.35
+
+	local conn
+	conn = RunService.Heartbeat:Connect(function()
+		local t = math.clamp((tick() - startTime) / duration, 0, 1)
+
+		handWeld.C0 = startC0:Lerp(grabCFrame, t)
+
+		if t >= 1 then
+			conn:Disconnect()
+
+			-----------------------------------------------------
+			-- RUB MOTION
+			-----------------------------------------------------
+			local rubStart = tick()
+			local speed = 30
+			local depth = 0.6
+
+			local rubConn
+			rubConn = RunService.Heartbeat:Connect(function()
+				if tick() - rubStart > 3 then
+					rubConn:Disconnect()
+					handWeld:Destroy()
+					return
+				end
+
+				local offset = math.sin(tick() * speed) * depth
+				handWeld.C0 = grabCFrame * CFrame.new(0, 0, offset)
+			end)
+		end
+	end)
+end
+
+-------------------------------------------------
+-- Milk Logic (same)
+-----------------------------------------------------
+local milkOn = false
+local milkStartTime = 0
+local lastDrop = 0
+
+local function spawnMilk(pos, vel, size)
+	local milk = Instance.new("Part")
+	milk.Size = Vector3.new(size, size, size)
+	milk.Shape = Enum.PartType.Ball
+	milk.Color = Color3.new(1, 1, 1)
+	milk.Material = Enum.Material.Neon
+	milk.Anchored = false
+	milk.CanCollide = false
+	milk.Position = pos
+	milk.Velocity = vel
+	milk.Parent = workspace
+	Debris:AddItem(milk, 2)
+end
+
+RunService.Heartbeat:Connect(function()
+    if not milkOn then return end
+    local now = tick()
+    local elapsed = now - milkStartTime
+
+    if elapsed > 7 then
+        milkOn = false
+        if milkBtn then milkBtn.Text = "milk: OFF" end
+        return
+    end
+
+    local tip = HumanoidRootPart.Position + HumanoidRootPart.CFrame:VectorToWorldSpace(Vector3.new(0, 0, -1))
+
+    -- HUGE JUICE SPLASH
+    local interval = 0.004
+    if now - lastDrop >= interval then
+        lastDrop = now
+
+        local speed = 160
+
+        for i = 1, 5 do
+            local randomDirection = (
+                HumanoidRootPart.CFrame.lookVector +
+                Vector3.new(
+                    math.random(-40, 40) * 0.01,
+                    math.random(-30, 30) * 0.01,
+                    math.random(-40, 40) * 0.01
+                )
+            ).Unit
+
+            local size = math.random(12, 22) / 10
+
+            spawnMilk(
+                tip,
+                randomDirection * speed,
+                size
+            )
+        end
+    end
+end) -- YOU FORGOT THIS
+
+
+-----------------------------------------------------
+-- GUI
+-----------------------------------------------------
+local milkGui = Instance.new("ScreenGui", PlayerGui)
+milkGui.Name = "MilkGUI"
+milkGui.ResetOnSpawn = false
+
+local holder = Instance.new("Frame")
+holder.Size = UDim2.new(0, 130, 0, 60)
+holder.Position = UDim2.new(0, 20, 0.5, -30)
+holder.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+holder.BackgroundTransparency = 0.3
+holder.Active = true
+holder.Draggable = true
+holder.Parent = milkGui
+
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, 0, 0, 20)
+title.Position = UDim2.new(0, 0, 0, 0)
+title.BackgroundTransparency = 0
+title.Text = "By Flazed"
+title.TextColor3 = Color3.new(1, 1, 1)
+title.Font = Enum.Font.GothamBold
+title.TextSize = 14
+title.Parent = holder
+
+milkBtn = Instance.new("TextButton")
+milkBtn.Size = UDim2.new(1, 0, 0, 40)
+milkBtn.Position = UDim2.new(0, 0, 0, 20)
+milkBtn.BackgroundColor3 = Color3.fromRGB(255, 140, 0)
+milkBtn.TextColor3 = Color3.new(0, 0, 0)
+milkBtn.Font = Enum.Font.GothamBold
+milkBtn.TextSize = 18
+milkBtn.Text = "squirt: OFF"
+milkBtn.Parent = holder
+
+milkBtn.MouseButton1Click:Connect(function()
+	if not milkOn then
+		rubFastDeep()
+		task.delay(3, function()
+			milkOn = true
+			milkStartTime = tick()
+			lastDrop = 0
+			milkBtn.Text = "squirt: ON"
+		end)
+	end
+end)
+
+UIS.InputBegan:Connect(function(input, gpe)
+	if gpe then return end
+	if input.KeyCode == Enum.KeyCode.M then
+		milkBtn:Activate()
+	end
+end)
